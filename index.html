@@ -131,8 +131,17 @@
       </div>
 
       <div class="card lab">
-        <h3>Lab 2 — AES-256-GCM (build artifact)</h3>
-        <button class="btn" id="lab2-encrypt">Encrypt staged artifact</button>
+        <h3>Lab 2 — Secure Storage / Transport Encryption</h3>
+        <label>Plaintext (leave blank to use the staged build artifact):</label>
+        <textarea id="lab2-plaintext" rows="2" placeholder="e.g. OTA update artifact contents to encrypt..."></textarea>
+        <label>Algorithm:
+          <select id="lab2-algorithm">
+            <option value="aes-256-gcm">AES-256-GCM (authenticated)</option>
+            <option value="aes-256-cbc">AES-256-CBC (not authenticated)</option>
+            <option value="chacha20-poly1305">ChaCha20-Poly1305 (authenticated)</option>
+          </select>
+        </label>
+        <button class="btn" id="lab2-encrypt">Encrypt</button>
         <button class="btn" id="lab2-decrypt" disabled>Decrypt (correct key)</button>
         <button class="btn danger" id="lab2-wrongkey" disabled>Decrypt (wrong key)</button>
         <button class="btn danger" id="lab2-tamper" disabled>Decrypt (tampered ciphertext)</button>

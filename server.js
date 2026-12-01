@@ -56,21 +56,38 @@ ensureKeys();
 ensurePackage();
 ensureBuildArtifact();
 
-// ---- Lab 2: AES-256-GCM over the staged build artifact ----
+// ---- Lab 2: symmetric encryption lab (AES-256-GCM / AES-256-CBC / ChaCha20-Poly1305) over user-supplied text or the staged build artifact ----
+const ALGO_SPEC = {
+  'aes-256-gcm':       { keyLen: 32, ivLen: 12, authenticated: true },
+  'aes-256-cbc':       { keyLen: 32, ivLen: 16, authenticated: false },
+  'chacha20-poly1305': { keyLen: 32, ivLen: 12, authenticated: true }
+};
+
 app.post('/api/aes/encrypt', (req, res) => {
   try {
-    const artifact = fs.readFileSync(path.join(BUILD_DIR, 'staged_build_artifact.bin'));
-    const key = crypto.randomBytes(32);
-    const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-    const ciphertext = Buffer.concat([cipher.update(artifact), cipher.final()]);
-    const tag = cipher.getAuthTag();
+    const { plaintext, algorithm } = req.body || {};
+    const spec = ALGO_SPEC[algorithm];
+    if (!spec) return res.status(400).json({ error: `Unsupported algorithm: ${algorithm}` });
+
+    const data = plaintext && plaintext.length
+      ? Buffer.from(plaintext, 'utf8')
+      : fs.readFileSync(path.join(BUILD_DIR, 'staged_build_artifact.bin'));
+
+    const key = crypto.randomBytes(spec.keyLen);
+    const iv = crypto.randomBytes(spec.ivLen);
+    const cipherOpts = algorithm === 'chacha20-poly1305' ? { authTagLength: 16 } : undefined;
+    const cipher = crypto.createCipheriv(algorithm, key, iv, cipherOpts);
+    const ciphertext = Buffer.concat([cipher.update(data), cipher.final()]);
+    const tag = spec.authenticated ? cipher.getAuthTag() : null;
+
     res.json({
-      plaintextPreview: artifact.toString('utf8').slice(0, 64) + '...',
+      algorithm,
+      plaintextPreview: data.toString('utf8').slice(0, 120),
       key: key.toString('hex'),
       iv: iv.toString('hex'),
       ciphertext: ciphertext.toString('hex'),
-      tag: tag.toString('hex')
+      tag: tag ? tag.toString('hex') : null,
+      authenticated: spec.authenticated
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -79,9 +96,13 @@ app.post('/api/aes/encrypt', (req, res) => {
 
 app.post('/api/aes/decrypt', (req, res) => {
   try {
-    const { key, iv, ciphertext, tag } = req.body;
-    const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(key, 'hex'), Buffer.from(iv, 'hex'));
-    decipher.setAuthTag(Buffer.from(tag, 'hex'));
+    const { algorithm, key, iv, ciphertext, tag } = req.body;
+    const spec = ALGO_SPEC[algorithm];
+    if (!spec) return res.status(400).json({ error: `Unsupported algorithm: ${algorithm}` });
+
+    const decipherOpts = algorithm === 'chacha20-poly1305' ? { authTagLength: 16 } : undefined;
+    const decipher = crypto.createDecipheriv(algorithm, Buffer.from(key, 'hex'), Buffer.from(iv, 'hex'), decipherOpts);
+    if (spec.authenticated) decipher.setAuthTag(Buffer.from(tag, 'hex'));
     const plaintext = Buffer.concat([
       decipher.update(Buffer.from(ciphertext, 'hex')),
       decipher.final()

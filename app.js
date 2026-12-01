@@ -383,21 +383,33 @@ document.getElementById('lab1-run').addEventListener('click', async () => {
   logEvent('CRYPTO-LAB1', 'good', `SHA-256 avalanche test run: ${diffBits}/256 bits changed from a 1-character edit.`);
 });
 
-// ---- Lab 2: AES-256-GCM via backend ----
+// ---- Lab 2: symmetric encryption (user text or build artifact) via backend ----
 let lab2State = null;
 document.getElementById('lab2-encrypt').addEventListener('click', async () => {
-  const res = await fetch('/api/aes/encrypt', { method: 'POST' });
+  const plaintext = document.getElementById('lab2-plaintext').value;
+  const algorithm = document.getElementById('lab2-algorithm').value;
+  const res = await fetch('/api/aes/encrypt', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plaintext, algorithm })
+  });
   lab2State = await res.json();
+  if (lab2State.error) {
+    document.getElementById('lab2-result').textContent = `Error: ${lab2State.error}`;
+    return;
+  }
   document.getElementById('lab2-result').textContent =
-    `Plaintext preview: ${lab2State.plaintextPreview}\nKey: ${lab2State.key}\nIV: ${lab2State.iv}\nCiphertext: ${lab2State.ciphertext.slice(0, 80)}...\nAuth tag: ${lab2State.tag}`;
+    `Algorithm: ${lab2State.algorithm} (${lab2State.authenticated ? 'authenticated' : 'NOT authenticated — no integrity check'})\n` +
+    `Plaintext: ${lab2State.plaintextPreview}\nKey: ${lab2State.key}\nIV: ${lab2State.iv}\n` +
+    `Ciphertext: ${lab2State.ciphertext.slice(0, 80)}...\nAuth tag: ${lab2State.tag || '(none — this mode has no authentication tag)'}`;
   ['lab2-decrypt', 'lab2-wrongkey', 'lab2-tamper'].forEach(id => document.getElementById(id).disabled = false);
-  logEvent('CRYPTO-LAB2', 'good', 'Staged build artifact encrypted with AES-256-GCM.');
+  logEvent('CRYPTO-LAB2', 'good', `Plaintext encrypted with ${lab2State.algorithm}.`);
 });
 
 async function lab2Attempt(opts) {
-  const { key, iv, ciphertext, tag } = lab2State;
+  const { key, iv, ciphertext, tag, algorithm } = lab2State;
   const body = {
-    key: opts.wrongKey ? '00'.repeat(32) : key,
+    algorithm,
+    key: opts.wrongKey ? buf2hex(window.crypto.getRandomValues(new Uint8Array(key.length / 2))) : key,
     iv,
     ciphertext: opts.tamper ? ciphertext.slice(0, -2) + (ciphertext.slice(-2) === '00' ? '01' : '00') : ciphertext,
     tag
@@ -410,19 +422,35 @@ async function lab2Attempt(opts) {
 document.getElementById('lab2-decrypt').addEventListener('click', async () => {
   const data = await lab2Attempt({});
   document.getElementById('lab2-result').textContent = data.success
-    ? `Decryption + authentication succeeded.\nRecovered plaintext (truncated):\n${data.plaintext.slice(0, 120)}...`
+    ? `Decryption${lab2State.authenticated ? ' + authentication' : ''} succeeded.\nRecovered plaintext:\n${data.plaintext.slice(0, 200)}`
     : `Unexpected failure: ${data.error}`;
-  logEvent('CRYPTO-LAB2', data.success ? 'good' : 'bad', `Decrypt with correct key: ${data.success ? 'SUCCESS' : 'FAILED'}.`);
+  logEvent('CRYPTO-LAB2', data.success ? 'good' : 'bad', `Decrypt with correct key (${lab2State.algorithm}): ${data.success ? 'SUCCESS' : 'FAILED'}.`);
 });
 document.getElementById('lab2-wrongkey').addEventListener('click', async () => {
   const data = await lab2Attempt({ wrongKey: true });
-  document.getElementById('lab2-result').textContent = `Wrong-key attempt:\n${data.success ? 'succeeded (unexpected!)' : data.error}`;
-  logEvent('CRYPTO-LAB2', data.success ? 'crit' : 'warn', `Decrypt with WRONG key: ${data.success ? 'succeeded unexpectedly!' : 'rejected as expected (auth tag mismatch).'}`);
+  if (lab2State.authenticated) {
+    document.getElementById('lab2-result').textContent = `Wrong-key attempt:\n${data.success ? 'succeeded (unexpected!)' : data.error}`;
+    logEvent('CRYPTO-LAB2', data.success ? 'crit' : 'warn', `Decrypt with WRONG key (${lab2State.algorithm}): ${data.success ? 'succeeded unexpectedly!' : 'rejected (auth tag mismatch).'}`);
+  } else {
+    document.getElementById('lab2-result').textContent =
+      `Wrong-key attempt (${lab2State.algorithm} has no authentication):\n` +
+      `${data.success ? 'Decryption "succeeded" but produced garbage plaintext:\n' + JSON.stringify(data.plaintext) : data.error}\n\n` +
+      `This is why unauthenticated modes like CBC are unsafe for OTA artifacts — a wrong key silently produces corrupted output instead of a verifiable failure.`;
+    logEvent('CRYPTO-LAB2', 'warn', `Decrypt with WRONG key (${lab2State.algorithm}, unauthenticated): produced garbage output instead of a detectable failure.`);
+  }
 });
 document.getElementById('lab2-tamper').addEventListener('click', async () => {
   const data = await lab2Attempt({ tamper: true });
-  document.getElementById('lab2-result').textContent = `Tampered-ciphertext attempt:\n${data.success ? 'succeeded (unexpected!)' : data.error}`;
-  logEvent('CRYPTO-LAB2', data.success ? 'crit' : 'warn', `Decrypt tampered ciphertext: ${data.success ? 'succeeded unexpectedly!' : 'rejected as expected (integrity check failed).'}`);
+  if (lab2State.authenticated) {
+    document.getElementById('lab2-result').textContent = `Tampered-ciphertext attempt:\n${data.success ? 'succeeded (unexpected!)' : data.error}`;
+    logEvent('CRYPTO-LAB2', data.success ? 'crit' : 'warn', `Decrypt tampered ciphertext (${lab2State.algorithm}): ${data.success ? 'succeeded unexpectedly!' : 'rejected (integrity check failed).'}`);
+  } else {
+    document.getElementById('lab2-result').textContent =
+      `Tampered-ciphertext attempt (${lab2State.algorithm} has no authentication):\n` +
+      `${data.success ? 'Decryption "succeeded" but produced corrupted plaintext:\n' + JSON.stringify(data.plaintext) : data.error}\n\n` +
+      `No integrity check means tampering is not detected at all — the device would install a modified artifact unknowingly.`;
+    logEvent('CRYPTO-LAB2', 'warn', `Decrypt tampered ciphertext (${lab2State.algorithm}, unauthenticated): tampering went undetected.`);
+  }
 });
 
 // ---- Lab 3: OTA package signing ----
