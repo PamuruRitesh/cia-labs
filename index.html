@@ -121,13 +121,18 @@
   </section>
 
   <section class="pane hidden" id="ota-crypto" data-group="ota">
-    <h2>Crypto Lab</h2>
+    <h2>Crypto Lab — Live Simulation</h2>
+    <p class="muted">Each experiment below runs as a narrated, step-by-step simulation against the real OTA pipeline, highlighting the component currently under test.</p>
+    <div class="card">
+      <div id="ota-crypto-sysview" class="sysview"></div>
+      <div id="ota-crypto-inspector" class="inspector">Select a component to inspect it, or run an experiment below to watch it light up.</div>
+    </div>
     <div class="crypto-grid">
 
       <div class="card lab">
         <h3>Lab 1 — Package Integrity Hashing (SHA-256)</h3>
         <button class="btn" id="lab1-run">Run avalanche test</button>
-        <div id="lab1-result" class="lab-result"></div>
+        <div id="lab1-result" class="lab-result sim-steps"></div>
       </div>
 
       <div class="card lab">
@@ -145,7 +150,7 @@
         <button class="btn" id="lab2-decrypt" disabled>Decrypt (correct key)</button>
         <button class="btn danger" id="lab2-wrongkey" disabled>Decrypt (wrong key)</button>
         <button class="btn danger" id="lab2-tamper" disabled>Decrypt (tampered ciphertext)</button>
-        <div id="lab2-result" class="lab-result"></div>
+        <div id="lab2-result" class="lab-result sim-steps"></div>
       </div>
 
       <div class="card lab">
@@ -153,7 +158,7 @@
         <button class="btn" id="lab3-signverify">Sign with OEM key, verify on device</button>
         <button class="btn danger" id="lab3-attacker">Sign with attacker key</button>
         <button class="btn danger" id="lab3-tamper">Tamper after OEM signing</button>
-        <div id="lab3-result" class="lab-result"></div>
+        <div id="lab3-result" class="lab-result sim-steps"></div>
       </div>
 
       <div class="card lab">
@@ -166,7 +171,7 @@
           <option value="rogue">Rogue / untrusted CA</option>
         </select>
         <button class="btn" id="lab4-run">Validate chain</button>
-        <div id="lab4-result" class="lab-result"></div>
+        <div id="lab4-result" class="lab-result sim-steps"></div>
       </div>
 
       <div class="card lab">
@@ -175,7 +180,7 @@
         <label>Candidate image rollback index: <input type="number" id="lab5-image-index" value="7" min="0"></label>
         <label><input type="checkbox" id="lab5-tamper-partition"> Tamper boot/system partition hash</label>
         <button class="btn" id="lab5-run">Attempt boot</button>
-        <div id="lab5-result" class="lab-result"></div>
+        <div id="lab5-result" class="lab-result sim-steps"></div>
       </div>
 
     </div>

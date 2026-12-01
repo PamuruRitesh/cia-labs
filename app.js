@@ -356,7 +356,36 @@ function renderOtaResponse() {
 
 renderOtaOverview();
 renderOtaSysview();
+renderSysview('ota-crypto-sysview', OTA_HOSTS, 'ota-crypto-inspector');
 renderOtaResponse();
+
+// ---- Crypto Lab simulation helpers ----
+
+function cryptoLogClear(containerId) {
+  document.getElementById(containerId).innerHTML = '';
+}
+
+function cryptoLog(containerId, sev, html) {
+  const el = document.createElement('div');
+  el.className = `sim-step-row sev-${sev}`;
+  el.innerHTML = `<span class="sim-ts">${new Date().toLocaleTimeString()}</span>${html}`;
+  const container = document.getElementById(containerId);
+  container.appendChild(el);
+  container.scrollTop = container.scrollHeight;
+}
+
+async function cryptoStep(containerId, sev, html, delay = 650) {
+  cryptoLog(containerId, sev, html);
+  await sleep(delay);
+}
+
+function cryptoClearPipeline() {
+  graphClearHighlights('ota-crypto-sysview');
+}
+
+function cryptoPulse(nodeId, cls) {
+  graphMarkNode('ota-crypto-sysview', nodeId, cls);
+}
 
 // ---- helpers ----
 function buf2hex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
@@ -364,10 +393,21 @@ function hex2buf(hex) { const b = new Uint8Array(hex.length / 2); for (let i = 0
 
 // ---- Lab 1: SHA-256 avalanche ----
 document.getElementById('lab1-run').addEventListener('click', async () => {
+  const r = 'lab1-result';
+  cryptoLogClear(r);
+  cryptoClearPipeline();
   const original = 'NMT-OTA-PACKAGE::ModelX::v14.2.0::rollback=7';
   const flipped = 'NMT-OTA-PACKAGE::ModelX::v14.2.1::rollback=7'; // one char changed
   const enc = new TextEncoder();
+
+  cryptoPulse('artifact-repo', 'current');
+  await cryptoStep(r, 'warn', `Fetching package metadata from the artifact repository:<br><code>${original}</code>`);
+
   const h1 = buf2hex(await crypto.subtle.digest('SHA-256', enc.encode(original)));
+  await cryptoStep(r, 'warn', `Computed SHA-256 over the original metadata:<br><code>${h1}</code>`);
+
+  await cryptoStep(r, 'bad', `Attacker (or a build error) changes one version digit: <code>v14.2.0</code> → <code>v14.2.1</code>.`);
+
   const h2 = buf2hex(await crypto.subtle.digest('SHA-256', enc.encode(flipped)));
   let diffBits = 0;
   for (let i = 0; i < h1.length; i += 2) {
@@ -375,32 +415,45 @@ document.getElementById('lab1-run').addEventListener('click', async () => {
     let x = a ^ b;
     while (x) { diffBits += x & 1; x >>= 1; }
   }
-  document.getElementById('lab1-result').textContent =
-    `Original:  ${original}\nSHA-256:   ${h1}\n\n` +
-    `Modified:  ${flipped}\nSHA-256:   ${h2}\n\n` +
-    `Bit difference across 256-bit digest: ${diffBits} bits (~${(diffBits / 256 * 100).toFixed(1)}%)\n` +
-    `A single-character change in the package metadata completely changes the digest — this is why an unauthenticated hash check cannot prove origin if an attacker can also recompute it.`;
+  await cryptoStep(r, 'bad', `Recomputed SHA-256 over the modified metadata:<br><code>${h2}</code>`);
+
+  cryptoPulse('artifact-repo', 'compromised');
+  cryptoLog(r, 'mitigated',
+    `<strong>Result:</strong> ${diffBits}/256 bits (~${(diffBits / 256 * 100).toFixed(1)}%) of the digest changed from a single-character edit. ` +
+    `A hash alone proves integrity only if the device also has an authentic, tamper-proof copy of the expected hash — this is why Lab 3 (signing) exists.`);
+
   logEvent('CRYPTO-LAB1', 'good', `SHA-256 avalanche test run: ${diffBits}/256 bits changed from a 1-character edit.`);
 });
 
 // ---- Lab 2: symmetric encryption (user text or build artifact) via backend ----
 let lab2State = null;
 document.getElementById('lab2-encrypt').addEventListener('click', async () => {
+  const r = 'lab2-result';
+  cryptoLogClear(r);
+  cryptoClearPipeline();
   const plaintext = document.getElementById('lab2-plaintext').value;
   const algorithm = document.getElementById('lab2-algorithm').value;
+
+  cryptoPulse('cicd', 'current');
+  await cryptoStep(r, 'warn', `Staging build artifact in the CI/CD pipeline, selected cipher: <strong>${algorithm}</strong>.`);
+
   const res = await fetch('/api/aes/encrypt', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ plaintext, algorithm })
   });
   lab2State = await res.json();
   if (lab2State.error) {
-    document.getElementById('lab2-result').textContent = `Error: ${lab2State.error}`;
+    cryptoLog(r, 'crit', `Error: ${lab2State.error}`);
     return;
   }
-  document.getElementById('lab2-result').textContent =
-    `Algorithm: ${lab2State.algorithm} (${lab2State.authenticated ? 'authenticated' : 'NOT authenticated — no integrity check'})\n` +
-    `Plaintext: ${lab2State.plaintextPreview}\nKey: ${lab2State.key}\nIV: ${lab2State.iv}\n` +
-    `Ciphertext: ${lab2State.ciphertext.slice(0, 80)}...\nAuth tag: ${lab2State.tag || '(none — this mode has no authentication tag)'}`;
+
+  cryptoPulse('cicd', 'shielded');
+  cryptoLog(r, lab2State.authenticated ? 'good' : 'bad',
+    `Encrypted with ${lab2State.algorithm} (${lab2State.authenticated ? 'authenticated' : '<strong>NOT authenticated — no integrity check</strong>'}).<br>` +
+    `Key: <code>${lab2State.key}</code><br>IV: <code>${lab2State.iv}</code><br>` +
+    `Ciphertext: <code>${lab2State.ciphertext.slice(0, 80)}...</code><br>` +
+    `Auth tag: <code>${lab2State.tag || '(none)'}</code>`);
+
   ['lab2-decrypt', 'lab2-wrongkey', 'lab2-tamper'].forEach(id => document.getElementById(id).disabled = false);
   logEvent('CRYPTO-LAB2', 'good', `Plaintext encrypted with ${lab2State.algorithm}.`);
 });
@@ -420,46 +473,78 @@ async function lab2Attempt(opts) {
 }
 
 document.getElementById('lab2-decrypt').addEventListener('click', async () => {
+  const r = 'lab2-result';
+  cryptoPulse('update-client', 'current');
+  await cryptoStep(r, 'warn', 'Device update client attempts decryption with the correct key...');
   const data = await lab2Attempt({});
-  document.getElementById('lab2-result').textContent = data.success
-    ? `Decryption${lab2State.authenticated ? ' + authentication' : ''} succeeded.\nRecovered plaintext:\n${data.plaintext.slice(0, 200)}`
-    : `Unexpected failure: ${data.error}`;
+  cryptoPulse('update-client', data.success ? 'shielded' : 'compromised');
+  cryptoLog(r, data.success ? 'good' : 'bad', data.success
+    ? `Decryption${lab2State.authenticated ? ' + authentication' : ''} succeeded.<br>Recovered plaintext: <code>${data.plaintext.slice(0, 200)}</code>`
+    : `Unexpected failure: ${data.error}`);
   logEvent('CRYPTO-LAB2', data.success ? 'good' : 'bad', `Decrypt with correct key (${lab2State.algorithm}): ${data.success ? 'SUCCESS' : 'FAILED'}.`);
 });
 document.getElementById('lab2-wrongkey').addEventListener('click', async () => {
+  const r = 'lab2-result';
+  cryptoPulse('update-client', 'current');
+  await cryptoStep(r, 'bad', 'An attacker-supplied / mismatched key is used to attempt decryption...');
   const data = await lab2Attempt({ wrongKey: true });
   if (lab2State.authenticated) {
-    document.getElementById('lab2-result').textContent = `Wrong-key attempt:\n${data.success ? 'succeeded (unexpected!)' : data.error}`;
+    cryptoPulse('update-client', 'shielded');
+    cryptoLog(r, data.success ? 'crit' : 'blocked', `Wrong-key attempt: ${data.success ? 'succeeded (unexpected!)' : '⛔ REJECTED — ' + data.error}`);
     logEvent('CRYPTO-LAB2', data.success ? 'crit' : 'warn', `Decrypt with WRONG key (${lab2State.algorithm}): ${data.success ? 'succeeded unexpectedly!' : 'rejected (auth tag mismatch).'}`);
   } else {
-    document.getElementById('lab2-result').textContent =
-      `Wrong-key attempt (${lab2State.algorithm} has no authentication):\n` +
-      `${data.success ? 'Decryption "succeeded" but produced garbage plaintext:\n' + JSON.stringify(data.plaintext) : data.error}\n\n` +
-      `This is why unauthenticated modes like CBC are unsafe for OTA artifacts — a wrong key silently produces corrupted output instead of a verifiable failure.`;
+    cryptoPulse('update-client', 'compromised');
+    cryptoLog(r, 'bad',
+      `Wrong-key attempt (${lab2State.algorithm} has no authentication):<br>` +
+      `${data.success ? 'Decryption "succeeded" but produced garbage plaintext: <code>' + JSON.stringify(data.plaintext) + '</code>' : data.error}<br><br>` +
+      `This is why unauthenticated modes like CBC are unsafe for OTA artifacts — a wrong key silently produces corrupted output instead of a verifiable failure.`);
     logEvent('CRYPTO-LAB2', 'warn', `Decrypt with WRONG key (${lab2State.algorithm}, unauthenticated): produced garbage output instead of a detectable failure.`);
   }
 });
 document.getElementById('lab2-tamper').addEventListener('click', async () => {
+  const r = 'lab2-result';
+  cryptoPulse('update-client', 'current');
+  await cryptoStep(r, 'bad', 'A tampered ciphertext (one flipped byte in transit) is delivered to the device...');
   const data = await lab2Attempt({ tamper: true });
   if (lab2State.authenticated) {
-    document.getElementById('lab2-result').textContent = `Tampered-ciphertext attempt:\n${data.success ? 'succeeded (unexpected!)' : data.error}`;
+    cryptoPulse('update-client', 'shielded');
+    cryptoLog(r, data.success ? 'crit' : 'blocked', `Tampered-ciphertext attempt: ${data.success ? 'succeeded (unexpected!)' : '⛔ REJECTED — ' + data.error}`);
     logEvent('CRYPTO-LAB2', data.success ? 'crit' : 'warn', `Decrypt tampered ciphertext (${lab2State.algorithm}): ${data.success ? 'succeeded unexpectedly!' : 'rejected (integrity check failed).'}`);
   } else {
-    document.getElementById('lab2-result').textContent =
-      `Tampered-ciphertext attempt (${lab2State.algorithm} has no authentication):\n` +
-      `${data.success ? 'Decryption "succeeded" but produced corrupted plaintext:\n' + JSON.stringify(data.plaintext) : data.error}\n\n` +
-      `No integrity check means tampering is not detected at all — the device would install a modified artifact unknowingly.`;
+    cryptoPulse('update-client', 'compromised');
+    cryptoLog(r, 'bad',
+      `Tampered-ciphertext attempt (${lab2State.algorithm} has no authentication):<br>` +
+      `${data.success ? 'Decryption "succeeded" but produced corrupted plaintext: <code>' + JSON.stringify(data.plaintext) + '</code>' : data.error}<br><br>` +
+      `No integrity check means tampering is not detected at all — the device would install a modified artifact unknowingly.`);
     logEvent('CRYPTO-LAB2', 'warn', `Decrypt tampered ciphertext (${lab2State.algorithm}, unauthenticated): tampering went undetected.`);
   }
 });
 
 // ---- Lab 3: OTA package signing ----
 async function lab3Run(useAttackerKey, tamperAfterSigning) {
+  const r = 'lab3-result';
+  cryptoLogClear(r);
+  cryptoClearPipeline();
+
+  cryptoPulse('signing-hsm', 'current');
+  await cryptoStep(r, useAttackerKey ? 'bad' : 'warn',
+    `Signing service requests the ${useAttackerKey ? '<strong>attacker-controlled</strong>' : 'OEM'} private key from the HSM to sign the OTA package.`);
+
   const signRes = await fetch('/api/ota/sign', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ useAttackerKey, tamperAfterSigning })
   });
   const signed = await signRes.json();
+  cryptoPulse('signing-hsm', useAttackerKey ? 'compromised' : 'shielded');
+  await cryptoStep(r, 'warn', `Package signed with <strong>${signed.signedWith}</strong>. Digest: <code>${signed.digest}</code>`);
+
+  if (tamperAfterSigning) {
+    cryptoPulse('artifact-repo', 'compromised');
+    await cryptoStep(r, 'bad', `Package modified <strong>after</strong> signing while staged in the artifact repository (one byte flipped).`);
+  }
+
+  cryptoPulse('update-client', 'current');
+  await cryptoStep(r, 'warn', 'Device update client verifies the package signature against the trusted OEM public key...');
 
   const verifyRes = await fetch('/api/ota/verify', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -467,10 +552,11 @@ async function lab3Run(useAttackerKey, tamperAfterSigning) {
   });
   const verify = await verifyRes.json();
 
-  document.getElementById('lab3-result').textContent =
-    `Signed with: ${signed.signedWith}\nTampered after signing: ${signed.tampered}\nPackage digest (original): ${signed.digest}\n` +
-    `Device-side verification against trusted OEM public key: ${verify.valid ? 'PASS — package accepted' : 'FAIL — package rejected'}\n` +
-    (verify.error ? `Error: ${verify.error}` : '');
+  cryptoPulse('update-client', verify.valid ? 'shielded' : 'blocked-hit');
+  cryptoLog(r, verify.valid ? 'good' : 'blocked',
+    `Device-side verification: ${verify.valid ? '✅ PASS — package accepted' : '⛔ FAIL — package rejected'}` +
+    (verify.error ? `<br>Error: ${verify.error}` : ''));
+
   logEvent('CRYPTO-LAB3', verify.valid ? 'good' : 'warn',
     `OTA package signed with ${signed.signedWith}${signed.tampered ? ' (tampered post-signing)' : ''} — device verification: ${verify.valid ? 'ACCEPTED' : 'REJECTED'}.`);
 }
@@ -502,9 +588,15 @@ async function generateChain() {
 }
 
 document.getElementById('lab4-run').addEventListener('click', async () => {
+  const r = 'lab4-result';
+  cryptoLogClear(r);
+  cryptoClearPipeline();
   const scenario = document.getElementById('lab4-scenario').value;
+
+  cryptoPulse('ota-cdn', 'current');
+  await cryptoStep(r, 'warn', `Device opens a TLS connection to the OTA service/CDN. Scenario: <strong>${scenario}</strong>.`);
+
   const chain = await generateChain();
-  let log = [];
   let valid = true;
 
   let leafCertData = chain.leafCertData;
@@ -527,26 +619,27 @@ document.getElementById('lab4-run').addEventListener('click', async () => {
 
   // Step 1: intermediate signed by root?
   const interValid = await chain.verify(chain.rootKeys.publicKey, chain.interSig, chain.interCertData);
-  log.push(`Intermediate CA cert signed by trusted root: ${interValid ? 'VALID' : 'INVALID'}`);
   if (!interValid) valid = false;
+  await cryptoStep(r, interValid ? 'warn' : 'bad', `Step 1 — Intermediate CA cert signed by trusted root: <strong>${interValid ? 'VALID' : 'INVALID'}</strong>`);
 
   // Step 2: leaf signed by intermediate (using whichever key the device trusts)?
   const leafValid = await chain.verify(verifyingKey, leafSig, leafCertData);
-  log.push(`Leaf (server) cert signature verifies against trusted intermediate: ${leafValid ? 'VALID' : 'INVALID'}`);
   if (!leafValid) valid = false;
+  await cryptoStep(r, leafValid ? 'warn' : 'bad', `Step 2 — Leaf (server) cert signature verifies against trusted intermediate: <strong>${leafValid ? 'VALID' : 'INVALID'}</strong>`);
 
   // Step 3: hostname match
   const hostnameMatch = requestedHostname === expectedHostname;
-  log.push(`Hostname match (requested "${requestedHostname}" vs cert CN "${expectedHostname}"): ${hostnameMatch ? 'MATCH' : 'MISMATCH'}`);
   if (!hostnameMatch) valid = false;
+  await cryptoStep(r, hostnameMatch ? 'warn' : 'bad', `Step 3 — Hostname match (requested "${requestedHostname}" vs cert CN "${expectedHostname}"): <strong>${hostnameMatch ? 'MATCH' : 'MISMATCH'}</strong>`);
 
   // Step 4: revocation
   const revoked = leafCertData.includes('revoked=true');
-  log.push(`Revocation status: ${revoked ? 'REVOKED' : 'not revoked'}`);
   if (revoked) valid = false;
+  await cryptoStep(r, revoked ? 'bad' : 'warn', `Step 4 — Revocation status: <strong>${revoked ? 'REVOKED' : 'not revoked'}</strong>`);
 
-  document.getElementById('lab4-result').textContent =
-    log.join('\n') + `\n\nOverall TLS session decision: ${valid ? 'ACCEPT connection' : 'REJECT connection'}`;
+  cryptoPulse('ota-cdn', valid ? 'shielded' : 'blocked-hit');
+  cryptoLog(r, valid ? 'good' : 'blocked',
+    `<strong>Overall TLS session decision: ${valid ? '✅ ACCEPT connection' : '⛔ REJECT connection'}</strong>`);
   logEvent('CRYPTO-LAB4', valid ? 'good' : 'warn', `PKI chain validation (${scenario}): ${valid ? 'ACCEPTED' : 'REJECTED'}.`);
 });
 
@@ -558,33 +651,38 @@ async function computePartitionHash(tamper) {
 }
 
 document.getElementById('lab5-run').addEventListener('click', async () => {
+  const r = 'lab5-result';
+  cryptoLogClear(r);
+  cryptoClearPipeline();
   const deviceIndex = parseInt(document.getElementById('lab5-device-index').value, 10);
   const imageIndex = parseInt(document.getElementById('lab5-image-index').value, 10);
   const tamperPartition = document.getElementById('lab5-tamper-partition').checked;
 
-  const expectedHash = await computePartitionHash(false);
-  const actualHash = await computePartitionHash(tamperPartition);
+  cryptoPulse('bootloader-avb', 'current');
+  await cryptoStep(r, 'warn', 'Device reboots into the candidate image. Bootloader + AVB hardware root of trust begins verification...');
 
-  let log = [];
   let boot = true;
 
+  await cryptoStep(r, 'warn', `Checking rollback index: candidate=${imageIndex}, device=${deviceIndex}...`);
   if (imageIndex < deviceIndex) {
-    log.push(`Rollback check FAILED: candidate rollback index (${imageIndex}) is lower than the device's current index (${deviceIndex}). Downgrade-to-vulnerable-version attack blocked.`);
+    await cryptoStep(r, 'bad', `⛔ Rollback check FAILED: candidate index (${imageIndex}) is lower than the device's current index (${deviceIndex}). Downgrade-to-vulnerable-version attack blocked.`);
     boot = false;
   } else {
-    log.push(`Rollback check passed: candidate index (${imageIndex}) >= device index (${deviceIndex}).`);
+    await cryptoStep(r, 'warn', `Rollback check passed: candidate index (${imageIndex}) ≥ device index (${deviceIndex}).`);
   }
 
-  log.push(`Expected vbmeta partition hash: ${expectedHash}`);
-  log.push(`Actual partition hash at boot:  ${actualHash}`);
+  const expectedHash = await computePartitionHash(false);
+  const actualHash = await computePartitionHash(tamperPartition);
+  await cryptoStep(r, 'warn', `Expected vbmeta partition hash: <code>${expectedHash}</code><br>Actual partition hash at boot: <code>${actualHash}</code>`);
   if (expectedHash !== actualHash) {
-    log.push('Verified Boot FAILED: partition hash does not match the signed vbmeta descriptor. Boot halted / recovery mode triggered.');
+    await cryptoStep(r, 'bad', '⛔ Verified Boot FAILED: partition hash does not match the signed vbmeta descriptor. Boot halted / recovery mode triggered.');
     boot = false;
   } else {
-    log.push('Verified Boot passed: partition hash matches the trusted vbmeta descriptor.');
+    await cryptoStep(r, 'warn', 'Verified Boot passed: partition hash matches the trusted vbmeta descriptor.');
   }
 
-  log.push(`\nFinal outcome: ${boot ? 'DEVICE BOOTS successfully into the new verified image.' : 'DEVICE DOES NOT BOOT the candidate image — fails safely.'}`);
-  document.getElementById('lab5-result').textContent = log.join('\n');
+  cryptoPulse('bootloader-avb', boot ? 'shielded' : 'blocked-hit');
+  cryptoLog(r, boot ? 'good' : 'blocked',
+    `<strong>Final outcome:</strong> ${boot ? '✅ DEVICE BOOTS successfully into the new verified image.' : '⛔ DEVICE DOES NOT BOOT the candidate image — fails safely.'}`);
   logEvent('CRYPTO-LAB5', boot ? 'good' : 'warn', `Verified Boot attempt (device idx ${deviceIndex}, image idx ${imageIndex}, tampered=${tamperPartition}): ${boot ? 'BOOTED' : 'BLOCKED'}.`);
 });
