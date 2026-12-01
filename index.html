@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CIA 1 Labs — Tata Power Risk Simulation &amp; Android OTA Crypto Lab</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">CIA 1 Interactive Labs</div>
+  <div class="group-switch">
+    <button class="group-btn active" data-group="tata">Tata Power — Risk Simulation</button>
+    <button class="group-btn" data-group="ota">Android OTA — Crypto Lab</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tata-tabs" data-group="tata">
+  <button class="tab active" data-tab="tp-overview">Overview</button>
+  <button class="tab" data-tab="tp-simulation">Simulation</button>
+  <button class="tab" data-tab="tp-threats">Threats</button>
+  <button class="tab" data-tab="tp-controls-tab">Security Controls</button>
+  <button class="tab" data-tab="tp-response">Incident Response</button>
+</nav>
+
+<nav class="tabs hidden" id="ota-tabs" data-group="ota">
+  <button class="tab active" data-tab="ota-overview">Overview</button>
+  <button class="tab" data-tab="ota-components">System Components</button>
+  <button class="tab" data-tab="ota-crypto">Crypto Lab</button>
+  <button class="tab" data-tab="ota-response">Incident Response</button>
+</nav>
+
+<main id="app">
+
+  <!-- ===================== TATA POWER ===================== -->
+  <section class="pane" id="tp-overview" data-group="tata">
+    <h2>Tata Power — Information Systems Overview</h2>
+    <p class="muted">Based on the CIA 1 Component 1 report (Tata Power Cyber Risk Assessment). Figures and risk ratings are illustrative, drawn from the report's tables.</p>
+    <div class="grid cols-2">
+      <div class="card">
+        <h3>Principal Information Systems</h3>
+        <table class="data-table" id="tp-systems-table"></table>
+      </div>
+      <div class="card">
+        <h3>Critical Asset CIA Ratings</h3>
+        <table class="data-table" id="tp-cia-table"></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane hidden" id="tp-simulation" data-group="tata">
+    <h2>8-Phase Attack-Chain Simulation</h2>
+    <p class="muted">Toggle controls, then run the simulation. Each phase advances the attacker through the IT/OT graph below; a control either blocks its phase outright or shields the nodes beyond it.</p>
+
+    <div class="grid cols-2">
+      <div class="card">
+        <h3>Controls</h3>
+        <div id="tp-controls" class="control-list"></div>
+        <button class="btn" id="tp-sim-play">▶ Run Simulation</button>
+        <button class="btn danger" id="tp-sim-reset">Reset</button>
+        <button class="btn" id="tp-run-all">Run All Loadouts (results.json)</button>
+      </div>
+      <div class="card">
+        <h3>Phase Timeline</h3>
+        <div id="tp-phase-timeline" class="phase-timeline"></div>
+        <div id="tp-sim-inspector" class="inspector">Run the simulation to watch the attack move through the network, or click a node to inspect it.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Attack-Chain Graph</h3>
+      <div id="tp-sim-sysview" class="sysview"></div>
+      <div id="tp-sim-steps" class="sim-steps"></div>
+    </div>
+
+    <h3 id="tp-snapshot-title" class="hidden">Run-All-Loadouts Snapshot (appendix table)</h3>
+    <pre id="tp-snapshot" class="log hidden"></pre>
+  </section>
+
+  <section class="pane hidden" id="tp-threats" data-group="tata">
+    <h2>Threat &amp; Vulnerability Risk Register (T1&ndash;T8)</h2>
+    <p class="muted">Reference matrix from Table 6 of the report. Each threat is linked to the simulation phase(s) that dramatize it.</p>
+    <table class="data-table" id="tp-threats-table"></table>
+  </section>
+
+  <section class="pane hidden" id="tp-controls-tab" data-group="tata">
+    <h2>Security Controls</h2>
+    <p class="muted">Administrative and technical controls used across the attack-chain simulation.</p>
+    <table class="data-table" id="tp-controls-ref-table"></table>
+  </section>
+
+  <section class="pane hidden" id="tp-response" data-group="tata">
+    <h2>Incident Response Checklist</h2>
+    <div id="tp-ir-checklist" class="checklist"></div>
+    <h3>Confirmed Timeline (Table 4)</h3>
+    <p class="muted">What Tata Power confirmed vs. what is only Hive's / third-party-reported claim.</p>
+    <table class="data-table timeline-table" id="tp-timeline-table"></table>
+  </section>
+
+  <!-- ===================== ANDROID OTA ===================== -->
+  <section class="pane hidden" id="ota-overview" data-group="ota">
+    <h2>Nova Mobile Technologies — OTA Overview</h2>
+    <p class="muted">Based on the CIA 1 Component 2 report (Android OTA Cryptographic Security Case Study).</p>
+    <div class="grid cols-2">
+      <div class="card">
+        <h3>OEM Profile</h3>
+        <table class="data-table" id="ota-profile-table"></table>
+      </div>
+      <div class="card">
+        <h3>OTA Lifecycle</h3>
+        <ol id="ota-lifecycle" class="lifecycle"></ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane hidden" id="ota-components" data-group="ota">
+    <h2>OTA Pipeline — System Components</h2>
+    <p class="muted">Source repo → CI/CD → release approval → signing/HSM → artifact repo → OTA/CDN → device update client → bootloader/AVB.</p>
+    <div id="ota-sysview" class="sysview"></div>
+    <div id="ota-inspector" class="inspector">Select a component to inspect it.</div>
+  </section>
+
+  <section class="pane hidden" id="ota-crypto" data-group="ota">
+    <h2>Crypto Lab</h2>
+    <div class="crypto-grid">
+
+      <div class="card lab">
+        <h3>Lab 1 — Package Integrity Hashing (SHA-256)</h3>
+        <button class="btn" id="lab1-run">Run avalanche test</button>
+        <div id="lab1-result" class="lab-result"></div>
+      </div>
+
+      <div class="card lab">
+        <h3>Lab 2 — AES-256-GCM (build artifact)</h3>
+        <button class="btn" id="lab2-encrypt">Encrypt staged artifact</button>
+        <button class="btn" id="lab2-decrypt" disabled>Decrypt (correct key)</button>
+        <button class="btn danger" id="lab2-wrongkey" disabled>Decrypt (wrong key)</button>
+        <button class="btn danger" id="lab2-tamper" disabled>Decrypt (tampered ciphertext)</button>
+        <div id="lab2-result" class="lab-result"></div>
+      </div>
+
+      <div class="card lab">
+        <h3>Lab 3 — OTA Package Signing (ECDSA P-256)</h3>
+        <button class="btn" id="lab3-signverify">Sign with OEM key, verify on device</button>
+        <button class="btn danger" id="lab3-attacker">Sign with attacker key</button>
+        <button class="btn danger" id="lab3-tamper">Tamper after OEM signing</button>
+        <div id="lab3-result" class="lab-result"></div>
+      </div>
+
+      <div class="card lab">
+        <h3>Lab 4 — TLS / PKI Chain Validation</h3>
+        <select id="lab4-scenario">
+          <option value="valid">Valid chain to trusted root</option>
+          <option value="hostname">Wrong hostname</option>
+          <option value="tampered">Tampered certificate</option>
+          <option value="revoked">Revoked certificate</option>
+          <option value="rogue">Rogue / untrusted CA</option>
+        </select>
+        <button class="btn" id="lab4-run">Validate chain</button>
+        <div id="lab4-result" class="lab-result"></div>
+      </div>
+
+      <div class="card lab">
+        <h3>Lab 5 — Verified Boot + Rollback Protection</h3>
+        <label>Device rollback index: <input type="number" id="lab5-device-index" value="7" min="0"></label>
+        <label>Candidate image rollback index: <input type="number" id="lab5-image-index" value="7" min="0"></label>
+        <label><input type="checkbox" id="lab5-tamper-partition"> Tamper boot/system partition hash</label>
+        <button class="btn" id="lab5-run">Attempt boot</button>
+        <div id="lab5-result" class="lab-result"></div>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="pane hidden" id="ota-response" data-group="ota">
+    <h2>Incident Response — Signing-Key Compromise</h2>
+    <div id="ota-ir-checklist" class="checklist"></div>
+  </section>
+
+</main>
+
+<div id="seclog-panel" class="seclog-panel collapsed">
+  <div class="seclog-header" id="seclog-toggle">
+    <span>🛡 Security Operations Log</span>
+    <span id="seclog-count" class="seclog-count">0 events</span>
+    <button class="btn" id="seclog-clear" onclick="event.stopPropagation()">Clear</button>
+  </div>
+  <div class="seclog-body" id="seclog-body"></div>
+</div>
+
+<script src="sysview.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+{
+  "threats": [
+    {
+      "id": "T1",
+      "name": "Ransomware / destructive malware on corporate IT",
+      "assets": ["Email", "Endpoints", "File shares", "ERP"],
+      "baseLikelihood": 4,
+      "baseImpact": 4,
+      "controls": ["email_edr", "backups"],
+      "description": "Phishing or exposed services; weak endpoint controls; insufficient isolation.",
+      "chain": [
+        { "actor": "Attacker", "target": "Employee", "hostId": "corp-it", "severity": "warn", "narrative": "Attacker sends a phishing email with a malicious attachment to a corporate IT employee." },
+        { "actor": "Employee", "target": "Workstation", "hostId": "corp-it", "severity": "warn", "narrative": "Employee opens the attachment; the macro payload executes on the workstation." },
+        { "actor": "Malware", "target": "C2 server", "hostId": "corp-it", "severity": "bad", "narrative": "Malware calls out to attacker-controlled infrastructure and downloads the ransomware payload." },
+        { "actor": "Ransomware", "target": "File shares / ERP", "hostId": "erp", "severity": "bad", "narrative": "Ransomware spreads to file shares and the ERP server and begins encrypting data." },
+        { "actor": "Attacker", "target": "Tata Power", "hostId": "erp", "severity": "crit", "narrative": "Ransom note is displayed on affected systems; attacker demands payment to restore access." }
+      ]
+    },
+    {
+      "id": "T2",
+      "name": "Credential theft / privileged-account compromise",
+      "assets": ["Identity", "VPN", "Admin consoles"],
+      "baseLikelihood": 4,
+      "baseImpact": 4,
+      "controls": ["mfa_pam"],
+      "description": "Weak MFA coverage, password reuse, excessive admin rights.",
+      "chain": [
+        { "actor": "Attacker", "target": "Employee", "hostId": "corp-it", "severity": "warn", "narrative": "Attacker sends a spear-phishing email pointing to a fake identity-provider login page." },
+        { "actor": "Employee", "target": "Fake login page", "hostId": "corp-it", "severity": "warn", "narrative": "Employee enters their username and password on the fake page; credentials are captured." },
+        { "actor": "Attacker", "target": "Corporate VPN", "hostId": "corp-it", "severity": "bad", "narrative": "Attacker replays the stolen credentials against the corporate VPN login." },
+        { "actor": "Attacker", "target": "Admin console", "hostId": "erp", "severity": "crit", "narrative": "Attacker attempts to escalate the session to a privileged administrator console." }
+      ]
+    },
+    {
+      "id": "T3",
+      "name": "IT to OT lateral movement",
+      "assets": ["OT DMZ", "Engineering workstations", "SCADA"],
+      "baseLikelihood": 3,
+      "baseImpact": 5,
+      "controls": ["segmentation", "mfa_pam"],
+      "description": "Flat networks; overly broad firewall rules; shared credentials.",
+      "chain": [
+        { "actor": "Attacker", "target": "Corporate network", "hostId": "corp-it", "severity": "warn", "narrative": "Attacker, already holding a foothold in corporate IT, scans the internal network for reachable hosts." },
+        { "actor": "Attacker", "target": "OT DMZ", "hostId": "ot-dmz", "severity": "bad", "narrative": "Attacker attempts to pivot through the OT DMZ toward the SCADA network." },
+        { "actor": "Attacker", "target": "SCADA / EMS", "hostId": "scada", "severity": "crit", "narrative": "Attacker reaches the SCADA / EMS control servers directly." }
+      ]
+    },
+    {
+      "id": "T4",
+      "name": "OT monitoring / control disruption",
+      "assets": ["DCS", "PLC", "RTU", "IED", "SCADA"],
+      "baseLikelihood": 3,
+      "baseImpact": 5,
+      "controls": ["ot_monitoring", "segmentation"],
+      "description": "Unmanaged assets; insecure remote access; uncontrolled engineering changes.",
+      "chain": [
+        { "actor": "Attacker", "target": "Engineering workstation", "hostId": "scada", "severity": "warn", "narrative": "Attacker, with OT network access, connects to an exposed engineering workstation." },
+        { "actor": "Attacker", "target": "PLC / RTU", "hostId": "dcs-plc", "severity": "bad", "narrative": "Attacker pushes an unauthorized configuration change to a field PLC / RTU." },
+        { "actor": "Field equipment", "target": "Grid operators", "hostId": "dcs-plc", "severity": "crit", "narrative": "Control disruption occurs; operators lose visibility of field equipment." }
+      ]
+    },
+    {
+      "id": "T5",
+      "name": "Data exfiltration / extortion",
+      "assets": ["Employee records", "Supplier records", "Customer records", "Contracts"],
+      "baseLikelihood": 3,
+      "baseImpact": 4,
+      "controls": ["dlp_egress"],
+      "description": "Weak data classification; excessive access; limited egress monitoring.",
+      "chain": [
+        { "actor": "Attacker", "target": "File shares", "hostId": "erp", "severity": "warn", "narrative": "Attacker, with internal access, browses file shares for employee, supplier and customer records." },
+        { "actor": "Attacker", "target": "Staging folder", "hostId": "erp", "severity": "bad", "narrative": "Attacker stages a bulk export of sensitive records into a single archive." },
+        { "actor": "Attacker", "target": "External server", "hostId": "erp", "severity": "crit", "narrative": "Attacker attempts to exfiltrate the staged archive to an external server." }
+      ]
+    },
+    {
+      "id": "T6",
+      "name": "Third-party / vendor compromise",
+      "assets": ["VPN", "Jump hosts", "Managed systems"],
+      "baseLikelihood": 3,
+      "baseImpact": 4,
+      "controls": ["vendor_governance", "mfa_pam"],
+      "description": "Unrestricted remote support; weak supplier assurance; shared accounts.",
+      "chain": [
+        { "actor": "Attacker", "target": "Vendor", "hostId": "vendor", "severity": "warn", "narrative": "Attacker compromises a maintenance vendor's remote-support credentials." },
+        { "actor": "Attacker", "target": "Vendor VPN session", "hostId": "vendor", "severity": "bad", "narrative": "Attacker uses the vendor's always-on VPN session to connect directly into the internal network." },
+        { "actor": "Attacker", "target": "Internal systems", "hostId": "corp-it", "severity": "crit", "narrative": "Attacker pivots from the vendor session into internal corporate systems." }
+      ]
+    },
+    {
+      "id": "T7",
+      "name": "Backup / recovery compromise",
+      "assets": ["Backup", "DR", "Configuration stores"],
+      "baseLikelihood": 3,
+      "baseImpact": 5,
+      "controls": ["backups"],
+      "description": "Online backups; untested restores; weak separation of backup credentials.",
+      "chain": [
+        { "actor": "Attacker", "target": "Domain admin rights", "hostId": "corp-it", "severity": "warn", "narrative": "Attacker, with domain admin rights, locates the backup server." },
+        { "actor": "Attacker", "target": "Backup storage", "hostId": "backup-dr", "severity": "bad", "narrative": "Attacker connects to backup storage using harvested backup-admin credentials." },
+        { "actor": "Attacker", "target": "Backup snapshots", "hostId": "backup-dr", "severity": "crit", "narrative": "Attacker deletes or encrypts the backup snapshots to remove the recovery path." }
+      ]
+    },
+    {
+      "id": "T8",
+      "name": "Customer portal / API attack or DDoS",
+      "assets": ["Customer portals", "Apps", "Billing gateway"],
+      "baseLikelihood": 3,
+      "baseImpact": 3,
+      "controls": ["waf_api"],
+      "description": "Weak API controls; inadequate rate limits; insufficient edge protection.",
+      "chain": [
+        { "actor": "Attacker", "target": "Customer portal API", "hostId": "customer-portal", "severity": "warn", "narrative": "Attacker scans the customer portal API for rate-limit gaps and weak input validation." },
+        { "actor": "Attacker", "target": "Customer portal", "hostId": "customer-portal", "severity": "bad", "narrative": "Attacker launches a flood of malformed API requests and DDoS traffic at the portal." },
+        { "actor": "Customers", "target": "Customer portal", "hostId": "customer-portal", "severity": "crit", "narrative": "The portal becomes unavailable to legitimate customers." }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "email_edr",
+      "name": "Email security + EDR on endpoints",
+      "blocks": ["T1"],
+      "effect": { "likelihoodDelta": -2, "impactDelta": -1 },
+      "log": "Email gateway and EDR intercept the phishing payload and isolate the infected endpoint before encryption spreads.",
+      "interceptPhase": { "T1": 0 }
+    },
+    {
+      "id": "mfa_pam",
+      "name": "MFA + tiered privileged access (PAM)",
+      "blocks": ["T2"],
+      "effect": { "likelihoodDelta": -2, "impactDelta": -1 },
+      "log": "MFA defeats the replayed credential; PAM denies the stolen session elevated rights.",
+      "interceptPhase": { "T2": 2, "T3": 1 }
+    },
+    {
+      "id": "segmentation",
+      "name": "IT/OT network segmentation + OT DMZ firewall rules",
+      "blocks": ["T3"],
+      "shields": ["T4"],
+      "effect": { "likelihoodDelta": -2, "impactDelta": -2 },
+      "log": "Deny-by-default firewall rules at the OT DMZ stop the lateral-movement attempt from reaching SCADA.",
+      "interceptPhase": { "T3": 1, "T4": 0 }
+    },
+    {
+      "id": "ot_monitoring",
+      "name": "OT asset monitoring / SIEM coverage",
+      "blocks": [],
+      "reduces": ["T4"],
+      "effect": { "likelihoodDelta": -1, "impactDelta": -2 },
+      "log": "Passive OT monitoring flags the anomalous controller command before it is actioned.",
+      "interceptPhase": { "T4": 1 }
+    },
+    {
+      "id": "dlp_egress",
+      "name": "DLP + egress monitoring + data classification",
+      "blocks": ["T5"],
+      "effect": { "likelihoodDelta": -1, "impactDelta": -2 },
+      "log": "DLP policy blocks the bulk export; egress monitoring alerts the SOC to the attempted exfiltration.",
+      "interceptPhase": { "T5": 2 }
+    },
+    {
+      "id": "vendor_governance",
+      "name": "Vendor access governance (time-limited, jump hosts, no shared accounts)",
+      "blocks": ["T6"],
+      "effect": { "likelihoodDelta": -2, "impactDelta": -1 },
+      "log": "The vendor session is scoped to a time-limited jump host with a named account, so the stolen credential has nothing to reach.",
+      "interceptPhase": { "T6": 1 }
+    },
+    {
+      "id": "backups",
+      "name": "Immutable, network-isolated backups with tested restores",
+      "blocks": ["T7"],
+      "reduces": ["T1"],
+      "effect": { "likelihoodDelta": -1, "impactDelta": -3 },
+      "log": "The immutable, offline backup copy is untouched by the encryption event; a tested restore recovers operations without paying.",
+      "interceptPhase": { "T7": 1 },
+      "mitigatesFinalPhase": { "T1": "Backup team isolates the encrypted segment and restores operations from the immutable, offline backup copy without paying the ransom." }
+    },
+    {
+      "id": "waf_api",
+      "name": "WAF + API rate limiting on the customer portal",
+      "blocks": ["T8"],
+      "effect": { "likelihoodDelta": -2, "impactDelta": -1 },
+      "log": "The WAF and rate limiter absorb the flood and reject the malformed API calls at the edge.",
+      "interceptPhase": { "T8": 1 }
+    }
+  ],
+  "band": {
+    "20": "Critical",
+    "12": "High",
+    "6": "Medium",
+    "1": "Low"
+  }
+}

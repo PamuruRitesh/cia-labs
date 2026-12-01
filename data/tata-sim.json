@@ -1,0 +1,155 @@
+{
+  "nodes": [
+    { "id": "corp-email",      "x": 20,  "y": 20,  "label": "Corporate Email",            "zone": "Enterprise IT" },
+    { "id": "vendor-access",   "x": 20,  "y": 130, "label": "Vendor Remote Access",        "zone": "Boundary" },
+    { "id": "employee-ep",     "x": 170, "y": 75,  "label": "Employee Endpoint",            "zone": "Enterprise IT" },
+    { "id": "identity-ad",     "x": 320, "y": 30,  "label": "Identity / AD",                "zone": "Enterprise IT" },
+    { "id": "domain-admin",    "x": 470, "y": 30,  "label": "Domain Admin / Identity Srv",  "zone": "Enterprise IT" },
+    { "id": "ot-dmz",          "x": 470, "y": 130, "label": "OT DMZ",                       "zone": "Boundary" },
+    { "id": "scada",           "x": 610, "y": 130, "label": "SCADA / DCS / PLC / RTU",       "zone": "OT" },
+    { "id": "erp-files",       "x": 170, "y": 185, "label": "ERP / File Shares",            "zone": "Enterprise IT" },
+    { "id": "egress",          "x": 320, "y": 185, "label": "External Egress",              "zone": "Boundary" },
+    { "id": "backup-dr",       "x": 320, "y": 250, "label": "Backup / DR",                  "zone": "Recovery" },
+    { "id": "corp-it-estate",  "x": 470, "y": 250, "label": "Corporate IT Estate",          "zone": "Enterprise IT" },
+    { "id": "customer-portal","x": 610, "y": 250, "label": "Customer Portal",              "zone": "DMZ" }
+  ],
+  "edges": [
+    { "id": "e-mail-ep",     "from": "corp-email",    "to": "employee-ep" },
+    { "id": "e-vendor-ep",   "from": "vendor-access", "to": "employee-ep" },
+    { "id": "e-ep-ad",       "from": "employee-ep",   "to": "identity-ad" },
+    { "id": "e-ad-domain",   "from": "identity-ad",   "to": "domain-admin" },
+    { "id": "e-domain-dmz",  "from": "domain-admin",  "to": "ot-dmz" },
+    { "id": "e-dmz-scada",   "from": "ot-dmz",         "to": "scada" },
+    { "id": "e-domain-erp",  "from": "domain-admin",  "to": "erp-files" },
+    { "id": "e-erp-egress",  "from": "erp-files",      "to": "egress" },
+    { "id": "e-domain-backup","from": "domain-admin",  "to": "backup-dr" },
+    { "id": "e-domain-estate","from": "domain-admin",  "to": "corp-it-estate" },
+    { "id": "e-estate-portal","from": "corp-it-estate","to": "customer-portal" }
+  ],
+  "phases": [
+    {
+      "n": 1, "threatRef": "T1/T6",
+      "title": "Initial access",
+      "narrative": "Attacker sends a phishing email to a corporate employee, or abuses an exposed vendor remote-access path to reach the corporate network.",
+      "visitNodes": ["corp-email", "vendor-access", "employee-ep"],
+      "traverseEdges": ["e-mail-ep", "e-vendor-ep"],
+      "blockedBy": null,
+      "compromiseNode": "employee-ep"
+    },
+    {
+      "n": 2, "threatRef": "T1",
+      "title": "Malware execution & endpoint foothold",
+      "narrative": "The phishing attachment's macro payload executes on the employee endpoint, calling out to attacker infrastructure and establishing a persistent foothold.",
+      "visitNodes": ["employee-ep"],
+      "traverseEdges": [],
+      "blockedBy": "email_edr",
+      "compromiseNode": "employee-ep"
+    },
+    {
+      "n": 3, "threatRef": "T2",
+      "title": "Credential theft & lateral movement within corporate IT",
+      "narrative": "Attacker harvests cached credentials from the endpoint and moves laterally to the identity/AD servers and additional endpoints.",
+      "visitNodes": ["identity-ad"],
+      "traverseEdges": ["e-ep-ad"],
+      "blockedBy": "edr_behavior",
+      "compromiseNode": "identity-ad"
+    },
+    {
+      "n": 4, "threatRef": "T2",
+      "title": "Privileged / domain-admin compromise",
+      "narrative": "Attacker escalates the stolen session to domain-admin rights, gaining control of identity servers across the estate.",
+      "visitNodes": ["domain-admin"],
+      "traverseEdges": ["e-ad-domain"],
+      "blockedBy": "mfa_pam",
+      "compromiseNode": "domain-admin"
+    },
+    {
+      "n": 5, "threatRef": "T3/T4",
+      "title": "Attempted IT→OT lateral movement toward SCADA",
+      "narrative": "With domain-admin rights, the attacker attempts to pivot through the OT DMZ toward the SCADA/DCS/PLC/RTU control network.",
+      "visitNodes": ["ot-dmz", "scada"],
+      "traverseEdges": ["e-domain-dmz", "e-dmz-scada"],
+      "blockedBy": "segmentation",
+      "compromiseNode": "scada",
+      "shieldsNodes": ["ot-dmz", "scada"]
+    },
+    {
+      "n": 6, "threatRef": "T5",
+      "title": "Data exfiltration",
+      "narrative": "Attacker browses ERP and file shares for employee, supplier, customer and contract records, stages an archive, and attempts to push it to an external server.",
+      "visitNodes": ["erp-files", "egress"],
+      "traverseEdges": ["e-domain-erp", "e-erp-egress"],
+      "blockedBy": "dlp_egress",
+      "compromiseNode": "egress"
+    },
+    {
+      "n": 7, "threatRef": "T7",
+      "title": "Backup / recovery sabotage",
+      "narrative": "Before detonating the ransomware payload, the attacker locates the backup/DR store and attempts to delete or encrypt backup snapshots to remove the recovery path.",
+      "visitNodes": ["backup-dr"],
+      "traverseEdges": ["e-domain-backup"],
+      "blockedBy": "backups",
+      "compromiseNode": "backup-dr"
+    },
+    {
+      "n": 8, "threatRef": "T1/T8",
+      "title": "Ransomware deployment & extortion",
+      "narrative": "Corporate IT files, ERP and email are encrypted; customer- and employee-facing portals are taken offline as a precaution. The attacker threatens to leak the exfiltrated data (Hive-style double extortion) unless a ransom is paid.",
+      "visitNodes": ["corp-it-estate", "customer-portal"],
+      "traverseEdges": ["e-domain-estate", "e-estate-portal"],
+      "blockedBy": null,
+      "compromiseNode": "customer-portal",
+      "mitigatedBy": "backups"
+    }
+  ],
+  "controls": [
+    {
+      "id": "email_edr",
+      "name": "Email security gateway + EDR on endpoints",
+      "blocksPhase": 2,
+      "log": "The email gateway and endpoint EDR detect the malicious macro and isolate the endpoint before it can execute payload code or establish a foothold."
+    },
+    {
+      "id": "edr_behavior",
+      "name": "EDR behavioural detection",
+      "blocksPhase": 3,
+      "log": "Behavioural EDR flags the credential-dumping activity and lateral-movement attempt toward identity/AD, and the affected endpoint is contained."
+    },
+    {
+      "id": "mfa_pam",
+      "name": "MFA + tiered privileged access (PAM)",
+      "blocksPhase": 4,
+      "log": "MFA defeats the replayed session token and PAM denies the account elevation request — the attacker cannot reach domain-admin rights."
+    },
+    {
+      "id": "segmentation",
+      "name": "IT/OT network segmentation + OT DMZ firewall rules",
+      "blocksPhase": 5,
+      "shieldsNodes": ["ot-dmz", "scada"],
+      "log": "Deny-by-default firewall rules at the OT DMZ stop the pivot attempt; SCADA/DCS/PLC/RTU remain unreachable from corporate IT for the rest of the attack."
+    },
+    {
+      "id": "dlp_egress",
+      "name": "DLP + egress monitoring",
+      "blocksPhase": 6,
+      "log": "DLP policy blocks the bulk export of records and egress monitoring alerts the SOC before any data leaves the network."
+    },
+    {
+      "id": "backups",
+      "name": "Immutable, network-isolated backups",
+      "blocksPhase": 7,
+      "mitigatesPhase": 8,
+      "log": "The immutable, offline backup copy cannot be reached or altered by the attacker; if ransomware still detonates, operations are restored from backup without paying."
+    }
+  ],
+  "threats": [
+    { "id": "T1", "name": "Ransomware / destructive malware on corporate IT", "usedInPhases": [1, 2, 8] },
+    { "id": "T2", "name": "Credential theft / privileged-account compromise", "usedInPhases": [3, 4] },
+    { "id": "T3", "name": "IT to OT lateral movement", "usedInPhases": [5] },
+    { "id": "T4", "name": "OT monitoring / control disruption", "usedInPhases": [5] },
+    { "id": "T5", "name": "Data exfiltration / extortion", "usedInPhases": [6] },
+    { "id": "T6", "name": "Third-party / vendor compromise", "usedInPhases": [1] },
+    { "id": "T7", "name": "Backup / recovery compromise", "usedInPhases": [7] },
+    { "id": "T8", "name": "Customer portal / API attack or extortion threat", "usedInPhases": [8] }
+  ]
+}
